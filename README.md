@@ -1,0 +1,75 @@
+# SubCraft Web
+
+浏览器版字幕编辑器，Vite 工程。源码按目录组织在 `src/` 下，构建产物是纯静态站点，可直接部署到 EdgeOne Makers 或任意静态托管。
+
+## 目录
+
+```
+src/
+  index.html          页面结构（含 SVG 图标 sprite，Vite 的 root）
+  styles/main.css     全部样式（Inter 字体以 base64 内联，无外部请求）
+  scripts/app.js      全部应用逻辑（模块脚本）
+public/config.js      全局配置（原样复制到 dist/config.js，可运行时修改）
+vite.config.js        开发 / 构建配置（root 指向 src/，public 指向根目录，产物输出到 dist/）
+edgeone.json          EdgeOne Makers 构建配置
+dist/                 构建产物（已 git 忽略）
+```
+
+## 全局配置
+
+`public/config.js` 以普通脚本在应用脚本之前加载，暴露 `window.APP_CONFIG`。目前用于配置设置面板「关于」区的三个链接：
+
+```js
+window.APP_CONFIG = {
+  about: {
+    website: 'https://www.xkapps.cn',
+    github: 'https://github.com/ke1020/SubCraft',
+    gitee: 'https://gitee.com/xkpro/sub-craft'
+  }
+};
+```
+
+只填需要覆盖的项；没配置或留空的项继续使用页面内置默认值。这个文件**不会**被打包：构建后直接改站点根目录的 `dist/config.js`（部署后即站点根路径的 `config.js`）就能改链接，无需重新构建；改完刷新页面即可。开发时修改 `public/config.js` 后需要刷新浏览器。
+
+## 开发
+
+```bash
+npm install
+npm run dev      # http://127.0.0.1:8765/
+```
+
+修改 `src/` 下的 HTML / CSS / JS 后浏览器自动刷新（HTML 改动走整页 reload）。
+
+## 构建与预览
+
+```bash
+npm run build    # dist/index.html + dist/assets/index-*.{css,js}
+npm run preview  # http://127.0.0.1:8766/
+```
+
+产物使用相对路径（`base: './'`），放在任意目录或边缘存储的任意前缀下都能访问；CSS / JS 带内容哈希，便于长缓存。
+
+## 部署到 EdgeOne Makers
+
+1. 推到 GitHub / Gitee，在 Makers 新建项目并绑定仓库（也可以在控制台直接上传 ZIP，`node_modules/`、`dist/` 不用带）；
+2. 平台按 Vite 识别，构建命令 `npm run build`、输出目录 `dist`；
+3. 仓库根目录的 `edgeone.json` 已把构建参数固定下来，无需在控制台手填：
+
+```json
+{
+  "installCommand": "npm install",
+  "buildCommand": "npm run build",
+  "outputDirectory": "./dist",
+  "nodeVersion": "22.21.1"
+}
+```
+
+Node 版本必须 ≥ 22.12（Vite 8 的要求），平台预装的 22.21.1 / 24.5.0 / 24.11.0 都可用。
+
+部署完成后访问站点根路径 `/` 即是编辑器页面。
+
+## 说明
+
+- 端口：dev 用 8765、preview 用 8766，均开启 `strictPort`，改动见 `vite.config.js`。
+- 入口已从旧的 `subtitle-editor.html` 改为 `src/index.html`，dev / 线上都直接访问根路径 `/` 即可。
+- 设置项（主题、语言、保留换行、ASS 样式）保存在 `localStorage`，键名统一以 `subeditor-` 开头；时间轴高度、面板宽度、吸附状态同样会记住。
