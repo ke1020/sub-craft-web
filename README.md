@@ -2,6 +2,8 @@
 
 浏览器版字幕编辑器，Vite 工程。源码按目录组织在 `src/` 下，构建产物是纯静态站点，可直接部署到 EdgeOne Makers 或任意静态托管。
 
+![SubCraftWeb 字幕编辑器应用界面](docs/images/ui.jpg)
+
 ## 目录
 
 ```
