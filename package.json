@@ -2,6 +2,7 @@
   "name": "sub-craft-web",
   "version": "1.0.0",
   "private": true,
+  "license": "Apache-2.0",
   "type": "module",
   "description": "SubCraft 网页版字幕编辑器",
   "engines": {

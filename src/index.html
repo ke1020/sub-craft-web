@@ -64,6 +64,18 @@
         </div>
       </div>
 
+      <div class="clear-wrap" id="clearWrap">
+        <button class="btn" id="clearBtn" data-i18n-title="Cues.ClearTip" title="清空所有媒体与字幕，重置为初始状态"
+                aria-haspopup="dialog" aria-expanded="false" aria-controls="clearConfirm"><svg class="icon"><use href="#i-dismiss"/></svg><span data-i18n="Cues.Clear">清空工作区</span></button>
+        <div class="set-confirm clear-confirm" id="clearConfirm" role="dialog" hidden>
+          <div class="text" data-i18n="Cues.ClearConfirmText">将移除所有媒体与字幕并重置为初始状态，此操作不可撤销。</div>
+          <div class="btns">
+            <button class="set-btn" id="clearCancelBtn" data-i18n="Common.Cancel">取消</button>
+            <button class="set-btn primary" id="clearConfirmBtn" data-i18n="Cues.Clear">清空工作区</button>
+          </div>
+        </div>
+      </div>
+
       <div class="settings-wrap" id="settingsWrap">
         <button class="btn icon" id="settingsBtn" data-i18n-title="Settings.ToolTip" title="设置"
                 aria-haspopup="dialog" aria-expanded="false" aria-controls="settingsPanel">
@@ -201,6 +213,9 @@
                 <button class="set-btn icon-only" data-href="https://gitee.com/xkpro/sub-craft" data-link-key="gitee" aria-label="Gitee" data-i18n-aria="About.Gitee" data-i18n-title="About.Gitee">
                   <svg class="icon" aria-hidden="true"><use href="#i-gitee"/></svg>
                 </button>
+                <button class="set-btn icon-only" data-href="" data-link-key="offline" aria-label="下载离线版" data-i18n-aria="About.Offline" data-i18n-title="About.Offline" hidden>
+                  <svg class="icon" aria-hidden="true"><use href="#i-arrow-download"/></svg>
+                </button>
               </div>
             </div>
           </div>
@@ -235,7 +250,7 @@
 
       <div class="transport">
         <button class="play-btn" id="playBtn" data-i18n-title="Transport.PlayPauseTip" title="播放/暂停 (Ctrl+P)"><svg class="icon"><use href="#i-play"/></svg></button>
-        <span class="timecode" id="timeLabel">00:00:00,000 / 00:00:20,000</span>
+        <span class="timecode" id="timeLabel">00:00:00,000 / 00:00:00,000</span>
         <input type="range" id="seek" min="0" max="1000" value="0">
         <select class="speed" id="speed" data-i18n-title="Transport.SpeedTip" title="播放速度">
           <option value="0.5">0.5×</option>
@@ -289,7 +304,7 @@
       <div class="track" id="track">
         <div class="blocks" id="blocks"></div>
       </div>
-      <div class="playhead" id="playhead"><div class="playhead-grip" id="playheadGrip" title="拖动调整播放位置"></div></div>
+      <div class="playhead" id="playhead"><div class="playhead-grip" id="playheadGrip" data-i18n-title="Timeline.PlayheadTip" title="拖动调整播放位置"></div></div>
     </div>
     <div class="hscroll" id="hscroll"><div class="hthumb" id="hthumb"></div></div>
   </footer>

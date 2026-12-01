@@ -7,29 +7,30 @@
 ```
 src/
   index.html          页面结构（含 SVG 图标 sprite，Vite 的 root）
+  config.js           全局配置（源码阶段配置，构建时打进 JS）
   styles/main.css     全部样式（Inter 字体以 base64 内联，无外部请求）
-  scripts/app.js      全部应用逻辑（模块脚本）
-public/config.js      全局配置（原样复制到 dist/config.js，可运行时修改）
-vite.config.js        开发 / 构建配置（root 指向 src/，public 指向根目录，产物输出到 dist/）
+  scripts/app.js      全部应用逻辑（模块脚本，导入 config.js）
+vite.config.js        开发 / 构建配置（root 指向 src/，产物输出到根目录 dist/）
 edgeone.json          EdgeOne Makers 构建配置
 dist/                 构建产物（已 git 忽略）
 ```
 
 ## 全局配置
 
-`public/config.js` 以普通脚本在应用脚本之前加载，暴露 `window.APP_CONFIG`。目前用于配置设置面板「关于」区的三个链接：
+`src/config.js` 导出 `APP_CONFIG`，由 `scripts/app.js` 导入。目前用于配置设置面板「关于」区的链接；`about.offline` 留空时不会显示下载离线版入口，填写完整地址后才会出现：
 
 ```js
-window.APP_CONFIG = {
+export const APP_CONFIG = {
   about: {
     website: 'https://www.xkapps.cn',
-    github: 'https://github.com/ke1020/SubCraft',
-    gitee: 'https://gitee.com/xkpro/sub-craft'
+    github: 'https://github.com/ke1020/sub-craft-web',
+    gitee: 'https://gitee.com/xkpro/sub-craft-web',
+    offline: ''
   }
 };
 ```
 
-只填需要覆盖的项；没配置或留空的项继续使用页面内置默认值。这个文件**不会**被打包：构建后直接改站点根目录的 `dist/config.js`（部署后即站点根路径的 `config.js`）就能改链接，无需重新构建；改完刷新页面即可。开发时修改 `public/config.js` 后需要刷新浏览器。
+只填需要覆盖的项；没配置或留空的项继续使用页面内置默认值。这个文件**只在开发阶段可改**：构建时会被打包进 JS 产物，`dist/` 里不再有单独的 `config.js`，部署后无法直接修改配置，改链接需要改源码并重新构建、部署。
 
 ## 开发
 
@@ -73,3 +74,9 @@ Node 版本必须 ≥ 22.12（Vite 8 的要求），平台预装的 22.21.1 / 24
 - 端口：dev 用 8765、preview 用 8766，均开启 `strictPort`，改动见 `vite.config.js`。
 - 入口已从旧的 `subtitle-editor.html` 改为 `src/index.html`，dev / 线上都直接访问根路径 `/` 即可。
 - 设置项（主题、语言、保留换行、ASS 样式）保存在 `localStorage`，键名统一以 `subeditor-` 开头；时间轴高度、面板宽度、吸附状态同样会记住。
+
+## 许可证
+
+本项目采用 [Apache License 2.0](./LICENSE)。
+
+内嵌 Inter 字体和构建产物中的 Vite 运行时代码许可见 [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md)。

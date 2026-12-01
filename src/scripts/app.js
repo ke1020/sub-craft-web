@@ -91,6 +91,10 @@ import { APP_CONFIG } from '../config.js';
   const saveBtn = $('#saveBtn');
   const saveAsBtn = $('#saveAsBtn');
   const saveAsMenu = $('#saveAsMenu');
+  const clearBtn = $('#clearBtn');
+  const clearConfirm = $('#clearConfirm');
+  const clearCancelBtn = $('#clearCancelBtn');
+  const clearConfirmBtn = $('#clearConfirmBtn');
 
   const fileNameEl = $('#fileName');
   const fileChip = $('#fileChip');
@@ -140,6 +144,9 @@ import { APP_CONFIG } from '../config.js';
       'Timeline.UndoTip': '撤销 (Ctrl+Z)',
       'Timeline.RedoTip': '重做 (Ctrl+Y)',
       'Timeline.SnapTip': '拖拽时吸附到相邻边界',
+      'Timeline.PlayheadTip': '拖动调整播放位置',
+      'Timeline.StartHandleTip': '拖动调整开始时间',
+      'Timeline.EndHandleTip': '拖动调整结束时间',
       'Timeline.Snap': '吸附',
       'Timeline.Hints': '滚轮缩放 · Shift+滚轮平移 · 选中块后可拖两侧手柄 · Ctrl/Shift/Alt+←→ 微调',
       'Splitter.CueWidthTip': '拖动调整字幕列表宽度',
@@ -147,6 +154,9 @@ import { APP_CONFIG } from '../config.js';
       'Cues.Title': '字幕列表',
       'Cues.Insert': '插入',
       'Cues.InsertTip': '在播放头处插入 (Ctrl+Enter)',
+      'Cues.Clear': '清空工作区',
+      'Cues.ClearTip': '清空所有媒体与字幕，重置为初始状态',
+      'Cues.ClearConfirmText': '将移除所有媒体与字幕并重置为初始状态，此操作不可撤销。',
       'Cues.SearchPlaceholder': '搜索字幕文本或时间…',
       'Cues.ClearSearch': '清除搜索',
       'Cues.SeekHere': '跳到此处并播放',
@@ -161,6 +171,7 @@ import { APP_CONFIG } from '../config.js';
       'About.Website': '官网',
       'About.GitHub': 'GitHub',
       'About.Gitee': 'Gitee',
+      'About.Offline': '下载离线版',
       'Ass.Section': 'ASS 字幕样式',
       'Ass.Reset': '恢复默认',
       'Ass.Font': '字体',
@@ -228,6 +239,9 @@ import { APP_CONFIG } from '../config.js';
       'Timeline.UndoTip': 'Undo (Ctrl+Z)',
       'Timeline.RedoTip': 'Redo (Ctrl+Y)',
       'Timeline.SnapTip': 'Snap to nearby edges while dragging',
+      'Timeline.PlayheadTip': 'Drag to change playback position',
+      'Timeline.StartHandleTip': 'Drag to change start time',
+      'Timeline.EndHandleTip': 'Drag to change end time',
       'Timeline.Snap': 'Snap',
       'Timeline.Hints': 'Scroll to zoom · Shift+scroll to pan · drag block handles · Ctrl/Shift/Alt+←→ to nudge',
       'Splitter.CueWidthTip': 'Drag to resize the subtitle list',
@@ -235,6 +249,9 @@ import { APP_CONFIG } from '../config.js';
       'Cues.Title': 'Subtitle list',
       'Cues.Insert': 'Insert',
       'Cues.InsertTip': 'Insert at playhead (Ctrl+Enter)',
+      'Cues.Clear': 'Clear workspace',
+      'Cues.ClearTip': 'Clear all media and subtitles, reset to the initial state',
+      'Cues.ClearConfirmText': 'This removes all media and subtitles and resets to the initial state. This cannot be undone.',
       'Cues.SearchPlaceholder': 'Search subtitle text or time…',
       'Cues.ClearSearch': 'Clear search',
       'Cues.SeekHere': 'Jump here and play',
@@ -249,6 +266,7 @@ import { APP_CONFIG } from '../config.js';
       'About.Website': 'Website',
       'About.GitHub': 'GitHub',
       'About.Gitee': 'Gitee',
+      'About.Offline': 'Download offline version',
       'Ass.Section': 'ASS subtitle style',
       'Ass.Reset': 'Restore defaults',
       'Ass.Font': 'Font',
@@ -291,7 +309,10 @@ import { APP_CONFIG } from '../config.js';
       el.innerHTML = t(el.dataset.i18nHtml);
     });
     (root || document).querySelectorAll('[data-i18n-title]').forEach(el => {
-      el.title = t(el.dataset.i18nTitle);
+      const text = t(el.dataset.i18nTitle);
+      el.dataset.tooltip = text;
+      el.removeAttribute('title');
+      if (!el.hasAttribute('aria-label') && !el.textContent.trim()) el.setAttribute('aria-label', text);
     });
     (root || document).querySelectorAll('[data-i18n-placeholder]').forEach(el => {
       el.placeholder = t(el.dataset.i18nPlaceholder);
@@ -742,6 +763,83 @@ import { APP_CONFIG } from '../config.js';
     renderList();
   }
 
+  /* ===== 统一提示浮层 ===== */
+  const tipEl = document.createElement('div');
+  tipEl.className = 'ui-tooltip';
+  tipEl.id = 'uiTooltip';
+  tipEl.setAttribute('role', 'tooltip');
+  tipEl.hidden = true;
+  document.body.appendChild(tipEl);
+  let tipTimer = 0, tipHideTimer = 0, tipRepositionTimer = 0, tipTarget = null;
+
+  function tooltipTargetOf(el) {
+    return el && el.closest ? el.closest('[data-tooltip], [title]') : null;
+  }
+  function placeTooltip(target) {
+    const r = target.getBoundingClientRect();
+    const tw = tipEl.offsetWidth;
+    const th = tipEl.offsetHeight;
+    const gap = 10;
+    const above = r.top;
+    const below = window.innerHeight - r.bottom;
+    const placement = (above >= th + gap || above >= below) ? 'top' : 'bottom';
+    let left = r.left + r.width / 2 - tw / 2;
+    left = Math.max(8, Math.min(left, window.innerWidth - tw - 8));
+    let top = placement === 'top' ? r.top - th - gap : r.bottom + gap;
+    top = Math.max(8, Math.min(top, window.innerHeight - th - 8));
+    tipEl.dataset.placement = placement;
+    tipEl.style.left = `${left}px`;
+    tipEl.style.top = `${top}px`;
+    tipEl.style.setProperty('--tip-x', `${Math.max(10, Math.min(tw - 10, r.left + r.width / 2 - left))}px`);
+  }
+  function showTooltip(target) {
+    const text = target.dataset.tooltip || target.getAttribute('title');
+    if (!text) return;
+    clearTimeout(tipHideTimer);
+    clearTimeout(tipRepositionTimer);
+    tipTarget = target;
+    tipEl.textContent = text;
+    tipEl.hidden = false;
+    tipEl.classList.remove('show');
+    placeTooltip(target);
+    void tipEl.offsetWidth;
+    tipEl.classList.add('show');
+    tipRepositionTimer = setTimeout(() => {
+      if (tipTarget === target && !tipEl.hidden) placeTooltip(target);
+    }, 180);
+  }
+  function hideTooltip() {
+    clearTimeout(tipTimer);
+    clearTimeout(tipRepositionTimer);
+    tipTarget = null;
+    tipEl.classList.remove('show');
+    tipHideTimer = setTimeout(() => {
+      if (!tipEl.classList.contains('show')) tipEl.hidden = true;
+    }, 150);
+  }
+  document.addEventListener('pointerover', e => {
+    const target = tooltipTargetOf(e.target);
+    if (!target || target === tipTarget || target.disabled) return;
+    clearTimeout(tipTimer);
+    tipTimer = setTimeout(() => showTooltip(target), 320);
+  });
+  document.addEventListener('pointerout', e => {
+    const target = tooltipTargetOf(e.target);
+    if (!target || (e.relatedTarget && target.contains(e.relatedTarget))) return;
+    hideTooltip();
+  });
+  document.addEventListener('focusin', e => {
+    const target = tooltipTargetOf(e.target);
+    if (target) showTooltip(target);
+  });
+  document.addEventListener('focusout', hideTooltip);
+  document.addEventListener('pointerdown', hideTooltip);
+  window.addEventListener('scroll', hideTooltip, true);
+  window.addEventListener('resize', hideTooltip);
+  settingsPanel.addEventListener('transitionend', () => {
+    if (tipTarget && settingsPanel.contains(tipTarget)) placeTooltip(tipTarget);
+  });
+
   /* ===== 字幕预览：与 ASS 导出样式同源 ===== */
   function mediaArea() {
     const w = videoWrap.clientWidth || 0;
@@ -855,6 +953,7 @@ import { APP_CONFIG } from '../config.js';
 
   settingsBtn.addEventListener('click', e => {
     e.stopPropagation();
+    setClearConfirmOpen(false);
     setSettingsOpen(!settingsPanel.classList.contains('open'));
   });
   settingsPanel.addEventListener('click', e => e.stopPropagation());
@@ -929,8 +1028,11 @@ import { APP_CONFIG } from '../config.js';
     const about = (APP_CONFIG && APP_CONFIG.about) || {};
     document.querySelectorAll('.set-links [data-link-key]').forEach(btn => {
       const href = about[btn.dataset.linkKey];
-      if (typeof href === 'string' && href.trim()) btn.dataset.href = href.trim();
+      const configured = typeof href === 'string' && href.trim();
+      if (configured) btn.dataset.href = href.trim();
+      if (btn.dataset.linkKey === 'offline') btn.hidden = !configured;
       btn.addEventListener('click', () => {
+        if (!btn.dataset.href) return;
         window.open(btn.dataset.href, '_blank', 'noopener,noreferrer');
       });
     });
@@ -952,7 +1054,7 @@ import { APP_CONFIG } from '../config.js';
 
   const state = {
     cues: [],
-    duration: 20,
+    duration: 0,
     currentTime: 0,
     selectedId: null,
     seq: 1,
@@ -965,7 +1067,7 @@ import { APP_CONFIG } from '../config.js';
     playing: false,
     speed: 1,
     query: '',
-    view: { start: 0, span: 20 },
+    view: { start: 0, span: 1 },
   };
   const view = state.view;
 
@@ -994,6 +1096,10 @@ import { APP_CONFIG } from '../config.js';
     const has = state.cues.length > 0;
     saveBtn.disabled = !has;
     saveAsBtn.disabled = !has;
+    // 清空工作区在只有媒体、还没有字幕时也可用
+    const hasWork = has || state.hasMedia || !!state.fileName;
+    clearBtn.disabled = !hasWork;
+    if (!hasWork) setClearConfirmOpen(false);
   }
   function updateFileChip() {
     fileNameEl.textContent = state.fileName || t('App.Untitled');
@@ -1073,8 +1179,8 @@ import { APP_CONFIG } from '../config.js';
           <span class="arrow">→</span>
           <input class="t-time t-end" value="${formatTime(cue.end)}" spellcheck="false">
           <div class="cue-btns">
-            <button class="mini" data-act="seek" title="${escapeHtml(t('Cues.SeekHere'))}"><svg class="icon"><use href="#i-play"/></svg></button>
-            <button class="mini danger" data-act="del" title="${escapeHtml(t('Common.Delete'))}"><svg class="icon"><use href="#i-dismiss"/></svg></button>
+            <button class="mini" data-act="seek" data-tooltip="${escapeHtml(t('Cues.SeekHere'))}" aria-label="${escapeHtml(t('Cues.SeekHere'))}"><svg class="icon"><use href="#i-play"/></svg></button>
+            <button class="mini danger" data-act="del" data-tooltip="${escapeHtml(t('Common.Delete'))}" aria-label="${escapeHtml(t('Common.Delete'))}"><svg class="icon"><use href="#i-dismiss"/></svg></button>
           </div>
         </div>
         <textarea class="t-text" rows="1" spellcheck="false" placeholder="${escapeHtml(t('Cues.TextPlaceholder'))}">${escapeHtml(cue.text)}</textarea>
@@ -1107,9 +1213,9 @@ import { APP_CONFIG } from '../config.js';
       el.className = 'block' + (cue.id === state.selectedId ? ' active' : '');
       el.dataset.id = cue.id;
       el.innerHTML = `
-        <span class="handle left" data-side="left" title="拖动调整开始时间"></span>
+        <span class="handle left" data-side="left" data-tooltip="${escapeHtml(t('Timeline.StartHandleTip'))}" aria-label="${escapeHtml(t('Timeline.StartHandleTip'))}"></span>
         <span class="blabel">${escapeHtml(cue.text || '—')}</span>
-        <span class="handle right" data-side="right" title="拖动调整结束时间"></span>
+        <span class="handle right" data-side="right" data-tooltip="${escapeHtml(t('Timeline.EndHandleTip'))}" aria-label="${escapeHtml(t('Timeline.EndHandleTip'))}"></span>
       `;
       positionBlock(cue, el);
       blocks.appendChild(el);
@@ -1157,14 +1263,14 @@ import { APP_CONFIG } from '../config.js';
   }
 
   function updateDuration() {
-    let d = 0;
-    if (state.hasMedia && isFinite(video.duration) && video.duration > 0) d = video.duration;
+    const mediaDuration = state.hasMedia && isFinite(video.duration) && video.duration > 0
+      ? video.duration : 0;
     const last = state.cues.reduce((m, c) => Math.max(m, c.end), 0);
-    d = Math.max(d, last + 3, 20);
+    const d = Math.max(mediaDuration, last);
     if (Math.abs(d - state.duration) > 0.001) {
-      const wasFull = view.span >= state.duration - 1e-6;
+      const wasFull = state.duration <= 0 || view.span >= state.duration - 1e-6;
       state.duration = d;
-      if (wasFull) { view.span = d; view.start = 0; }
+      if (wasFull) { view.span = d || 1; view.start = 0; }
       clampView();
       renderTimeline();
       updateTimeLabel();
@@ -1664,6 +1770,8 @@ import { APP_CONFIG } from '../config.js';
     state.audioOnly = false;
     videoWrap.classList.remove('has-media');
     updateEmptyState();
+    updateSaveEnabled();
+    updateDuration();
     applySubtitlePreview();
   });
   seekBar.addEventListener('input', () => {
@@ -1692,6 +1800,8 @@ import { APP_CONFIG } from '../config.js';
     video.playbackRate = state.speed;
     showError(null);
     updateEmptyState();
+    updateSaveEnabled();
+    updateDuration();
     video.load();
   }
   $('#videoInput').addEventListener('change', e => { loadMedia(e.target.files[0]); e.target.value = ''; });
@@ -1785,7 +1895,7 @@ import { APP_CONFIG } from '../config.js';
       renderList();
       renderBlocks();
       updateDuration();
-      view.span = state.duration; view.start = 0;
+      view.span = state.duration || 1; view.start = 0;
       renderTimeline();
       updateOverlay();
       updateFileChip();
@@ -1867,6 +1977,7 @@ import { APP_CONFIG } from '../config.js';
   });
   saveAsBtn.addEventListener('click', e => {
     e.stopPropagation();
+    setClearConfirmOpen(false);
     saveAsMenu.classList.toggle('open');
   });
   saveAsMenu.addEventListener('click', e => {
@@ -1877,9 +1988,81 @@ import { APP_CONFIG } from '../config.js';
   });
   document.addEventListener('click', e => {
     if (!e.target.closest('.btn-group')) saveAsMenu.classList.remove('open');
+    if (!e.target.closest('#clearWrap')) setClearConfirmOpen(false);
   });
 
-  $('#addBtn').addEventListener('click', () => addCue(state.currentTime));
+  $('#addBtn').addEventListener('click', () => {
+    setClearConfirmOpen(false);
+    addCue(state.currentTime);
+  });
+
+  function resetWorkspace() {
+    // 媒体：停止播放并释放 blob URL，回到未载入状态
+    try { video.pause(); } catch (e) {}
+    if ((video.src || '').startsWith('blob:')) URL.revokeObjectURL(video.src);
+    video.removeAttribute('src');
+    try { video.load(); } catch (e) {}
+    video.style.display = '';
+    videoWrap.classList.remove('has-media');
+    audioHint.style.display = 'none';
+    audioName.textContent = '';
+    setPlaying(false);
+    stopLoop();
+
+    // 工作区：字幕、文件名、时间轴视图、搜索与历史全部复位
+    undoStack.length = 0;
+    redoStack.length = 0;
+    state.cues.length = 0;
+    state.currentTime = 0;
+    state.selectedId = null;
+    state.seq = 1;
+    state.hasMedia = false;
+    state.audioOnly = false;
+    state.mediaName = '';
+    state.fileName = '';
+    state.playing = false;
+    state.speed = 1;
+    state.query = '';
+    state.duration = 0;
+    state.view.start = 0;
+    state.view.span = 1;
+    setClearConfirmOpen(false);
+    showError(null);
+
+    searchInput.value = '';
+    searchClear.hidden = true;
+    searchPanel.classList.remove('open');
+    searchToggle.classList.remove('active');
+    $('#speed').value = '1';
+
+    renderList();
+    renderBlocks();
+    renderTimeline();
+    updateDuration();
+    updatePlayhead();
+    updateTimeLabel();
+    updateOverlay();
+    updateEmptyState();
+    updateFileChip();
+    markClean();
+    updateHistoryButtons();
+    applySubtitlePreview();
+  }
+  function setClearConfirmOpen(open) {
+    clearConfirm.hidden = !open;
+    clearBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) {
+      saveAsMenu.classList.remove('open');
+      setSettingsOpen(false);
+    }
+  }
+  clearBtn.addEventListener('click', e => {
+    e.stopPropagation();
+    setClearConfirmOpen(clearConfirm.hidden);
+  });
+  clearConfirm.addEventListener('click', e => e.stopPropagation());
+  clearCancelBtn.addEventListener('click', () => setClearConfirmOpen(false));
+  clearConfirmBtn.addEventListener('click', resetWorkspace);
 
   const searchInput = $('#searchInput');
   const searchClear = $('#searchClear');
@@ -1994,6 +2177,7 @@ import { APP_CONFIG } from '../config.js';
     }
     if (popAnchor && e.key === 'Escape') { e.preventDefault(); hidePop(true); return; }
 
+    if (e.key === 'Escape' && !clearConfirm.hidden) { setClearConfirmOpen(false); return; }
     if (e.key === 'Escape' && settingsPanel.classList.contains('open')) { setSettingsOpen(false); return; }
 
     if (ctrl && e.key.toLowerCase() === 's') { e.preventDefault(); if (!saveBtn.disabled) saveBtn.click(); return; }
