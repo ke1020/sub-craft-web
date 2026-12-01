@@ -1,67 +1,17 @@
 /* SubCraft Web · 应用脚本（与 index.html 分离，构建时由 Vite 打包） */
 import { APP_CONFIG } from '../config.js';
+import { $, escapeHtml, autoGrow, download } from './util/dom.js';
+import { formatTime, shortTime, parseTime, fmtNum } from './util/format.js';
+import { translate, applyI18n as applyI18nRoot } from './i18n.js';
+import {
+  STORE, DEFAULT_PANEL_W, DEFAULT_TL_H, ASS_SCHEMES, FONT_CHOICES, getScheme,
+  defaultFontName, defaultAss, defaultLang, sanitizeAss, loadSettings, writeStore, removeStore
+} from './settings.js';
+import { parseSrtVtt, parseAss } from './subtitle/parse.js';
+import { toSRT, toVTT, toASS } from './subtitle/serialize.js';
 
 (() => {
   'use strict';
-
-  const $ = (s, r = document) => r.querySelector(s);
-  const pad = (n, l = 2) => String(n).padStart(l, '0');
-
-  function formatTime(t) {
-    if (!isFinite(t) || t < 0) t = 0;
-    let ms = Math.round(t * 1000);
-    const h = Math.floor(ms / 3600000); ms -= h * 3600000;
-    const m = Math.floor(ms / 60000);   ms -= m * 60000;
-    const s = Math.floor(ms / 1000);    ms -= s * 1000;
-    return `${pad(h)}:${pad(m)}:${pad(s)},${pad(ms, 3)}`;
-  }
-  const formatTimeDot = t => formatTime(t).replace(',', '.');
-  function formatAssTime(t) {
-    if (!isFinite(t) || t < 0) t = 0;
-    let ms = Math.round(t * 1000);
-    const h = Math.floor(ms / 3600000); ms -= h * 3600000;
-    const m = Math.floor(ms / 60000);   ms -= m * 60000;
-    const s = Math.floor(ms / 1000);    ms -= s * 1000;
-    return `${h}:${pad(m)}:${pad(s)}.${pad(Math.floor(ms / 10), 2)}`;
-  }
-  function shortTime(t) {
-    t = Math.max(0, t);
-    const m = Math.floor(t / 60), s = Math.floor(t % 60);
-    return `${m}:${pad(s)}`;
-  }
-  function parseTime(str) {
-    if (str == null) return null;
-    let s = String(str).trim().replace(',', '.');
-    if (!s) return null;
-    let neg = false;
-    if (s.startsWith('-')) { neg = true; s = s.slice(1); }
-    const parts = s.split(':');
-    if (parts.length > 3) return null;
-    const nums = parts.map(p => p === '' ? NaN : Number(p));
-    if (nums.some(n => !isFinite(n))) return null;
-    let h = 0, m = 0, sec = 0;
-    if (nums.length === 3) [h, m, sec] = nums;
-    else if (nums.length === 2) [m, sec] = nums;
-    else sec = nums[0];
-    const t = h * 3600 + m * 60 + sec;
-    return neg ? -t : t;
-  }
-  const escapeHtml = s => String(s).replace(/[&<>"']/g,
-    c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  function autoGrow(ta) {
-    ta.style.height = 'auto';
-    ta.style.height = Math.min(ta.scrollHeight, 140) + 'px';
-  }
-  function download(filename, content) {
-    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1500);
-  }
 
   const video = $('#video');
   const videoWrap = $('#videoWrap');
@@ -100,319 +50,13 @@ import { APP_CONFIG } from '../config.js';
   const fileChip = $('#fileChip');
   const errorBar = $('#errorBar');
 
-  /* ===== 本地化（与桌面版 lang/*.json 文案一致） ===== */
-  const I18N = {
-    'zh-CN': {
-      'App.Untitled': '未命名',
-      'Shell.Title': '字幕编辑器',
-      'Toolbar.OpenMedia': '载入媒体',
-      'Toolbar.OpenMediaTip': '载入媒体 (Ctrl+M)',
-      'Toolbar.OpenSubtitle': '打开字幕',
-      'Toolbar.OpenSubtitleTip': '打开字幕 (Ctrl+O)',
-      'Toolbar.Save': '保存',
-      'Toolbar.SaveTip': '保存 / 下载 (Ctrl+S)',
-      'Toolbar.SaveAsTip': '另存为其他格式',
-      'SaveAs.Srt': 'SubRip 字幕',
-      'SaveAs.Vtt': 'WebVTT 字幕',
-      'SaveAs.Ass': 'ASS 字幕',
-      'Settings.Title': '设置',
-      'Settings.ToolTip': '设置',
-      'Settings.DarkTheme': '深色主题',
-      'Settings.Language': '语言',
-      'Settings.PreserveLineBreaks': '保留原始换行',
-      'Settings.PreserveLineBreaksTip': '导入字幕时保留原文的换行；关闭后多行字幕会合并成一行。对之后再打开的字幕生效。',
-      'Settings.Reset': '恢复默认设置',
-      'Settings.ResetConfirmText': '将清空所有界面记忆：面板宽度、时间轴、主题、吸附、倍速、语言、换行与 ASS 样式。此操作不可撤销。',
-      'Settings.ResetConfirm': '恢复默认',
-      'Settings.ResetDone': '已恢复默认设置',
-      'Common.Cancel': '取消',
-      'Common.Close': '关闭',
-      'Common.Delete': '删除',
-      'Empty.DropHtml': '<b>拖入视频或音频文件</b>开始编辑',
-      'Empty.ImportSubtitle': '也可以只导入字幕：点击右上角「打开字幕」',
-      'Empty.KeyPlay': '播放/暂停',
-      'Empty.KeyAdd': '新建下一条',
-      'Empty.KeyBreak': '换行',
-      'Audio.Placeholder': '仅音频文件 · 字幕叠加预览',
-      'Transport.PlayPauseTip': '播放 / 暂停 (Ctrl+P)',
-      'Transport.SpeedTip': '播放速度',
-      'Timeline.ToggleTip': '展开 / 收起时间轴 (Alt+T)',
-      'Timeline.ZoomOutTip': '缩小 (Ctrl+-)',
-      'Timeline.ZoomAxisTip': '时间轴缩放',
-      'Timeline.ZoomInTip': '放大 (Ctrl++)',
-      'Timeline.FitAllTip': '适配全部 (Ctrl+0)',
-      'Timeline.UndoTip': '撤销 (Ctrl+Z)',
-      'Timeline.RedoTip': '重做 (Ctrl+Y)',
-      'Timeline.SnapTip': '拖拽时吸附到相邻边界',
-      'Timeline.PlayheadTip': '拖动调整播放位置',
-      'Timeline.StartHandleTip': '拖动调整开始时间',
-      'Timeline.EndHandleTip': '拖动调整结束时间',
-      'Timeline.Snap': '吸附',
-      'Timeline.Hints': '滚轮缩放 · Shift+滚轮平移 · 选中块后可拖两侧手柄 · Ctrl/Shift/Alt+←→ 微调',
-      'Splitter.CueWidthTip': '拖动调整字幕列表宽度',
-      'Splitter.TimelineHeightTip': '拖动调整时间轴高度',
-      'Cues.Title': '字幕列表',
-      'Cues.Insert': '插入',
-      'Cues.InsertTip': '在播放头处插入 (Ctrl+Enter)',
-      'Cues.Clear': '清空工作区',
-      'Cues.ClearTip': '清空所有媒体与字幕，重置为初始状态',
-      'Cues.ClearConfirmText': '将移除所有媒体与字幕并重置为初始状态，此操作不可撤销。',
-      'Cues.SearchPlaceholder': '搜索字幕文本或时间…',
-      'Cues.ClearSearch': '清除搜索',
-      'Cues.SeekHere': '跳到此处并播放',
-      'Cues.TextPlaceholder': '输入字幕文本…',
-      'Cues.EndAfterStart': '结束时间需晚于开始时间',
-      'Cues.NoMatch': '没有匹配的字幕',
-      'Search.ShowTip': '搜索字幕 (Ctrl+F)',
-      'Error.MediaLoad': '媒体加载失败，仍可继续编辑字幕。',
-      'Error.ParseFailed': '未能从该文件中解析出字幕，请确认格式（SRT / VTT / ASS）。',
-      'Error.NothingToExport': '还没有字幕内容可导出。',
-      'About.Title': '关于',
-      'About.Website': '官网',
-      'About.GitHub': 'GitHub',
-      'About.Gitee': 'Gitee',
-      'About.Offline': '下载离线版',
-      'Ass.Section': 'ASS 字幕样式',
-      'Ass.Reset': '恢复默认',
-      'Ass.Font': '字体',
-      'Ass.FontSearchTip': '可直接输入字体名称，或从列表中选择；应用到预览与导出',
-      'Ass.FontListTip': '展开全部字体',
-      'Ass.FontNoMatch': '没有匹配的字体',
-      'Ass.FontSize': '字号',
-      'Ass.Scheme': '配色',
-      'Ass.OutlineWidth': '描边宽度',
-      'Ass.Shadow': '阴影',
-      'Ass.Margin': '垂直边距',
-      'Ass.Alignment': '对齐',
-      'Ass.Bold': '粗体',
-      'Ass.Align.Bottom': '底部',
-      'Ass.Align.Middle': '居中',
-      'Ass.Align.Top': '顶部',
-      'Ass.Scheme.white-black': '白字黑边',
-      'Ass.Scheme.white-black-flat': '白字黑边（无阴影）',
-      'Ass.Scheme.yellow-black': '黄字黑边',
-      'Ass.Scheme.yellow-red': '黄字红边',
-      'Ass.Scheme.white-red': '白字红边',
-      'Ass.Scheme.white-blue': '白字蓝边',
-      'Ass.Scheme.black-white': '黑字白边',
-      'Ass.Scheme.green-black': '绿字黑边'
-    },
-    'en-US': {
-      'App.Untitled': 'Untitled',
-      'Shell.Title': 'Subtitle Editor',
-      'Toolbar.OpenMedia': 'Load media',
-      'Toolbar.OpenMediaTip': 'Load media (Ctrl+M)',
-      'Toolbar.OpenSubtitle': 'Open subtitles',
-      'Toolbar.OpenSubtitleTip': 'Open subtitles (Ctrl+O)',
-      'Toolbar.Save': 'Save',
-      'Toolbar.SaveTip': 'Save / download (Ctrl+S)',
-      'Toolbar.SaveAsTip': 'Save as another format',
-      'SaveAs.Srt': 'SubRip subtitles',
-      'SaveAs.Vtt': 'WebVTT subtitles',
-      'SaveAs.Ass': 'ASS subtitles',
-      'Settings.Title': 'Settings',
-      'Settings.ToolTip': 'Settings',
-      'Settings.DarkTheme': 'Dark theme',
-      'Settings.Language': 'Language',
-      'Settings.PreserveLineBreaks': 'Keep original line breaks',
-      'Settings.PreserveLineBreaksTip': 'Keep line breaks from the source file when importing; turn off to merge multi-line subtitles into one line. Applies to subtitles opened afterwards.',
-      'Settings.Reset': 'Restore defaults',
-      'Settings.ResetConfirmText': 'This clears all UI memory: panel width, timeline, theme, snapping, speed, language, line breaks and ASS style. This cannot be undone.',
-      'Settings.ResetConfirm': 'Restore',
-      'Settings.ResetDone': 'Defaults restored',
-      'Common.Cancel': 'Cancel',
-      'Common.Close': 'Close',
-      'Common.Delete': 'Delete',
-      'Empty.DropHtml': '<b>Drop a video or audio file</b> to start',
-      'Empty.ImportSubtitle': 'Or import subtitles only: click “Open subtitles” in the top right',
-      'Empty.KeyPlay': 'Play/Pause',
-      'Empty.KeyAdd': 'New cue',
-      'Empty.KeyBreak': 'Line break',
-      'Audio.Placeholder': 'Audio only · subtitle overlay preview',
-      'Transport.PlayPauseTip': 'Play / Pause (Ctrl+P)',
-      'Transport.SpeedTip': 'Playback speed',
-      'Timeline.ToggleTip': 'Expand / collapse timeline (Alt+T)',
-      'Timeline.ZoomOutTip': 'Zoom out (Ctrl+-)',
-      'Timeline.ZoomAxisTip': 'Timeline zoom',
-      'Timeline.ZoomInTip': 'Zoom in (Ctrl++)',
-      'Timeline.FitAllTip': 'Fit all (Ctrl+0)',
-      'Timeline.UndoTip': 'Undo (Ctrl+Z)',
-      'Timeline.RedoTip': 'Redo (Ctrl+Y)',
-      'Timeline.SnapTip': 'Snap to nearby edges while dragging',
-      'Timeline.PlayheadTip': 'Drag to change playback position',
-      'Timeline.StartHandleTip': 'Drag to change start time',
-      'Timeline.EndHandleTip': 'Drag to change end time',
-      'Timeline.Snap': 'Snap',
-      'Timeline.Hints': 'Scroll to zoom · Shift+scroll to pan · drag block handles · Ctrl/Shift/Alt+←→ to nudge',
-      'Splitter.CueWidthTip': 'Drag to resize the subtitle list',
-      'Splitter.TimelineHeightTip': 'Drag to resize the timeline',
-      'Cues.Title': 'Subtitle list',
-      'Cues.Insert': 'Insert',
-      'Cues.InsertTip': 'Insert at playhead (Ctrl+Enter)',
-      'Cues.Clear': 'Clear workspace',
-      'Cues.ClearTip': 'Clear all media and subtitles, reset to the initial state',
-      'Cues.ClearConfirmText': 'This removes all media and subtitles and resets to the initial state. This cannot be undone.',
-      'Cues.SearchPlaceholder': 'Search subtitle text or time…',
-      'Cues.ClearSearch': 'Clear search',
-      'Cues.SeekHere': 'Jump here and play',
-      'Cues.TextPlaceholder': 'Enter subtitle text…',
-      'Cues.EndAfterStart': 'End time must be later than start time',
-      'Cues.NoMatch': 'No matching subtitles',
-      'Search.ShowTip': 'Search subtitles (Ctrl+F)',
-      'Error.MediaLoad': 'Media failed to load; you can still edit subtitles.',
-      'Error.ParseFailed': 'Could not parse subtitles from this file. Check the format (SRT / VTT / ASS).',
-      'Error.NothingToExport': 'There are no subtitles to export yet.',
-      'About.Title': 'About',
-      'About.Website': 'Website',
-      'About.GitHub': 'GitHub',
-      'About.Gitee': 'Gitee',
-      'About.Offline': 'Download offline version',
-      'Ass.Section': 'ASS subtitle style',
-      'Ass.Reset': 'Restore defaults',
-      'Ass.Font': 'Font',
-      'Ass.FontSearchTip': 'Type a font name or pick one from the list; applies to preview and export',
-      'Ass.FontListTip': 'Show all fonts',
-      'Ass.FontNoMatch': 'No matching fonts',
-      'Ass.FontSize': 'Font size',
-      'Ass.Scheme': 'Color scheme',
-      'Ass.OutlineWidth': 'Outline width',
-      'Ass.Shadow': 'Shadow',
-      'Ass.Margin': 'Vertical margin',
-      'Ass.Alignment': 'Alignment',
-      'Ass.Bold': 'Bold',
-      'Ass.Align.Bottom': 'Bottom',
-      'Ass.Align.Middle': 'Middle',
-      'Ass.Align.Top': 'Top',
-      'Ass.Scheme.white-black': 'White on black',
-      'Ass.Scheme.white-black-flat': 'White on black (flat)',
-      'Ass.Scheme.yellow-black': 'Yellow on black',
-      'Ass.Scheme.yellow-red': 'Yellow on red',
-      'Ass.Scheme.white-red': 'White on red',
-      'Ass.Scheme.white-blue': 'White on blue',
-      'Ass.Scheme.black-white': 'Black on white',
-      'Ass.Scheme.green-black': 'Green on black'
-    }
-  };
-
+  /* ===== 本地化 ===== */
   let lang = 'zh-CN';
-  const t = key => {
-    const dict = I18N[lang];
-    if (dict && dict[key] != null) return dict[key];
-    return I18N['zh-CN'][key] != null ? I18N['zh-CN'][key] : key;
-  };
+  const t = key => translate(lang, key);
+  const applyI18n = root => applyI18nRoot(root, t);
 
-  function applyI18n(root) {
-    (root || document).querySelectorAll('[data-i18n]').forEach(el => {
-      el.textContent = t(el.dataset.i18n);
-    });
-    (root || document).querySelectorAll('[data-i18n-html]').forEach(el => {
-      el.innerHTML = t(el.dataset.i18nHtml);
-    });
-    (root || document).querySelectorAll('[data-i18n-title]').forEach(el => {
-      const text = t(el.dataset.i18nTitle);
-      el.dataset.tooltip = text;
-      el.removeAttribute('title');
-      if (!el.hasAttribute('aria-label') && !el.textContent.trim()) el.setAttribute('aria-label', text);
-    });
-    (root || document).querySelectorAll('[data-i18n-placeholder]').forEach(el => {
-      el.placeholder = t(el.dataset.i18nPlaceholder);
-    });
-    (root || document).querySelectorAll('[data-i18n-aria]').forEach(el => {
-      el.setAttribute('aria-label', t(el.dataset.i18nAria));
-    });
-  }
-
-  /* ===== 设置项（对齐桌面版 AppSettings / AssStyleSettings） ===== */
-  const STORE = {
-    theme: 'subeditor-theme',
-    lang: 'subeditor-lang',
-    linebreaks: 'subeditor-linebreaks',
-    ass: 'subeditor-ass',
-    panelW: 'subeditor-panel-w',
-    tlH: 'subeditor-tl-h',
-    snap: 'subeditor-snap'
-  };
-  const DEFAULT_PANEL_W = 460;
-  const DEFAULT_TL_H = 172;
-
-  const ASS_SCHEMES = [
-    { id: 'white-black', primary: '#FFFFFF', outline: '#000000', back: '#000000', alpha: 128, shadow: 1 },
-    { id: 'white-black-flat', primary: '#FFFFFF', outline: '#000000', back: '#000000', alpha: 128, shadow: 0 },
-    { id: 'yellow-black', primary: '#FFFF00', outline: '#000000', back: '#000000', alpha: 128, shadow: 1 },
-    { id: 'yellow-red', primary: '#FFFF00', outline: '#FF0000', back: '#000000', alpha: 128, shadow: 1 },
-    { id: 'white-red', primary: '#FFFFFF', outline: '#FF0000', back: '#000000', alpha: 128, shadow: 1 },
-    { id: 'white-blue', primary: '#FFFFFF', outline: '#0000FF', back: '#000000', alpha: 128, shadow: 1 },
-    { id: 'black-white', primary: '#000000', outline: '#FFFFFF', back: '#000000', alpha: 128, shadow: 1 },
-    { id: 'green-black', primary: '#00FF00', outline: '#000000', back: '#000000', alpha: 128, shadow: 1 }
-  ];
-
-  const FONT_CHOICES = [
-    'Microsoft YaHei', '微软雅黑', 'SimHei', '黑体', 'SimSun', '宋体', 'KaiTi', '楷体',
-    'FangSong', '仿宋', 'DengXian', '等线', 'Segoe UI', 'Arial', 'Calibri', 'Tahoma',
-    'Verdana', 'Georgia', 'Times New Roman', 'PingFang SC', 'Hiragino Sans GB',
-    'Noto Sans CJK SC', 'Source Han Sans CN', 'Roboto', 'Helvetica Neue', 'Noto Sans'
-  ];
-
-  const getScheme = id => ASS_SCHEMES.find(s => s.id === id) || ASS_SCHEMES[0];
-
-  function defaultFontName() {
-    const ua = navigator.userAgent || '';
-    if (/Windows/i.test(ua)) return 'Microsoft YaHei';
-    if (/Mac OS X|Macintosh/i.test(ua)) return 'PingFang SC';
-    return 'Noto Sans CJK SC';
-  }
-
-  function defaultAss() {
-    return {
-      font: defaultFontName(), size: 54, scheme: 'white-black',
-      outline: 2.5, shadow: 1, margin: 48, align: 'Bottom', bold: false
-    };
-  }
-
-  const defaultLang = () => /^en/i.test(navigator.language || '') ? 'en-US' : 'zh-CN';
-  const clampNum = (v, lo, hi, fb) => {
-    const n = Number(v);
-    return isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fb;
-  };
-
-  function sanitizeAss(raw) {
-    const d = defaultAss();
-    if (!raw || typeof raw !== 'object') return d;
-    return {
-      font: typeof raw.font === 'string' && raw.font.trim() ? raw.font.trim() : d.font,
-      size: Math.round(clampNum(raw.size, 24, 96, d.size)),
-      scheme: ASS_SCHEMES.some(s => s.id === raw.scheme) ? raw.scheme : d.scheme,
-      outline: clampNum(raw.outline, 0, 8, d.outline),
-      shadow: clampNum(raw.shadow, 0, 10, d.shadow),
-      margin: Math.round(clampNum(raw.margin, 0, 200, d.margin)),
-      align: ['Bottom', 'Middle', 'Top'].includes(raw.align) ? raw.align : d.align,
-      bold: !!raw.bold
-    };
-  }
-
-  const settings = {
-    theme: 'dark',
-    lang: 'zh-CN',
-    preserveLineBreaks: true,
-    ass: defaultAss()
-  };
-
-  const readStore = key => { try { return localStorage.getItem(key); } catch (e) { return null; } };
-  const writeStore = (key, val) => { try { localStorage.setItem(key, val); } catch (e) {} };
-  const removeStore = key => { try { localStorage.removeItem(key); } catch (e) {} };
-
-  function loadSettings() {
-    const theme = readStore(STORE.theme);
-    settings.theme = theme === 'light' ? 'light' : 'dark';
-    const language = readStore(STORE.lang);
-    settings.lang = (language === 'zh-CN' || language === 'en-US') ? language : defaultLang();
-    settings.preserveLineBreaks = readStore(STORE.linebreaks) !== '0';
-    const ass = readStore(STORE.ass);
-    if (ass) {
-      try { settings.ass = sanitizeAss(JSON.parse(ass)); } catch (e) {}
-    }
-  }
-
+  /* ===== 设置项 ===== */
+  const settings = loadSettings();
   const persistAss = () => writeStore(STORE.ass, JSON.stringify(settings.ass));
 
   /* ===== 设置面板 DOM ===== */
@@ -438,8 +82,6 @@ import { APP_CONFIG } from '../config.js';
   const assAlign = $('#assAlign');
   const assBold = $('#assBold');
   const overlayEl = $('.sub-overlay');
-
-  const fmtNum = v => String(Math.round(Number(v) * 100) / 100);
 
   /* ===== 下拉面板：select 与字体选择共用 ===== */
   const selPop = document.createElement('div');
@@ -746,6 +388,8 @@ import { APP_CONFIG } from '../config.js';
       resetConfirm.hidden = true;
     } else {
       hidePop(false);
+      // 关闭时把焦点还给入口按钮，键盘用户不会掉到 body 上
+      if (settingsPanel.contains(document.activeElement)) settingsBtn.focus();
     }
   }
 
@@ -761,6 +405,7 @@ import { APP_CONFIG } from '../config.js';
     syncSettingsControls();
     updateFileChip();
     renderList();
+    renderBlocks(true);   // 块内的手柄提示文案随语言重建
   }
 
   /* ===== 统一提示浮层 ===== */
@@ -1041,7 +686,6 @@ import { APP_CONFIG } from '../config.js';
   window.addEventListener('resize', applySubtitlePreview);
 
   function initSettings() {
-    loadSettings();
     applyTheme();
     applyLanguage();
   }
@@ -1071,10 +715,57 @@ import { APP_CONFIG } from '../config.js';
   };
   const view = state.view;
 
-  const getCue = id => state.cues.find(c => c.id === id);
+  /* cue 用 Map 建索引，避免高频查找退化成线性扫描 */
+  const cueIndex = new Map();
+  let cueVersion = 0;             // 条目增删/整表替换时自增，供渲染层判断结构是否变化
+  const getCue = id => cueIndex.get(id);
   const newId = () => 'c' + (state.seq++);
-  const sortedCues = () => [...state.cues].sort((a, b) => a.start - b.start);
   const baseName = () => (state.fileName || '').replace(/\.[^.]+$/, '');
+
+  /* 按开始时间排序的只读缓存：播放跟随、叠加预览与导出共用。
+     任何会改动 start / 增删条目的地方都要调 invalidateSort()。 */
+  let sortedCache = null;
+  let maxCueLen = 0;
+  function invalidateSort() { sortedCache = null; }
+  function sortedCues() {
+    if (!sortedCache) {
+      sortedCache = [...state.cues].sort((a, b) => a.start - b.start);
+      maxCueLen = 0;
+      for (const c of sortedCache) maxCueLen = Math.max(maxCueLen, c.end - c.start);
+    }
+    return sortedCache;
+  }
+  /** 拖拽 / 微调改动 start 之后，把列表本体也按开始时间排好，序号才能与时间轴一致。
+      返回是否真的重排过；重排时同步让时间轴块重建，保持 DOM 顺序一致。 */
+  function sortCuesByStart() {
+    invalidateSort();
+    let ordered = true;
+    for (let i = 1; i < state.cues.length; i++) {
+      if (state.cues[i - 1].start > state.cues[i].start) { ordered = false; break; }
+    }
+    if (ordered) return false;
+    state.cues.sort((a, b) => a.start - b.start);
+    cueVersion++;
+    return true;
+  }
+  /** 用新数组整体替换 cue 列表，同步维护索引 */
+  function setCues(list) {
+    state.cues = list;
+    cueIndex.clear();
+    for (const c of list) cueIndex.set(c.id, c);
+    cueVersion++;
+    invalidateSort();
+  }
+  /** 二分：返回最后一个 start <= t 的下标，没有则 -1 */
+  function lastStartAtOrBefore(t) {
+    const list = sortedCues();
+    let lo = 0, hi = list.length - 1, idx = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (list[mid].start <= t) { idx = mid; lo = mid + 1; } else hi = mid - 1;
+    }
+    return idx;
+  }
 
   function showError(msg) {
     if (!msg) { errorBar.hidden = true; errorBar.textContent = ''; return; }
@@ -1206,19 +897,57 @@ import { APP_CONFIG } from '../config.js';
     el.style.left = xPercent(cue.start) + '%';
     el.style.width = Math.max(0.35, (cue.end - cue.start) / view.span * 100) + '%';
   }
-  function renderBlocks() {
-    blocks.innerHTML = '';
-    for (const cue of state.cues) {
-      const el = document.createElement('div');
-      el.className = 'block' + (cue.id === state.selectedId ? ' active' : '');
-      el.dataset.id = cue.id;
-      el.innerHTML = `
-        <span class="handle left" data-side="left" data-tooltip="${escapeHtml(t('Timeline.StartHandleTip'))}" aria-label="${escapeHtml(t('Timeline.StartHandleTip'))}"></span>
-        <span class="blabel">${escapeHtml(cue.text || '—')}</span>
-        <span class="handle right" data-side="right" data-tooltip="${escapeHtml(t('Timeline.EndHandleTip'))}" aria-label="${escapeHtml(t('Timeline.EndHandleTip'))}"></span>
-      `;
+  const blockEls = new Map();
+  let blockVersion = -1;
+
+  const blockAria = cue =>
+    `${formatTime(cue.start)} → ${formatTime(cue.end)} ${cue.text || ''}`.trim();
+
+  function createBlockEl() {
+    const el = document.createElement('div');
+    el.className = 'block';
+    el.tabIndex = 0;
+    el.setAttribute('role', 'button');
+    el.innerHTML = `
+      <span class="handle left" data-side="left" data-tooltip="${escapeHtml(t('Timeline.StartHandleTip'))}" aria-label="${escapeHtml(t('Timeline.StartHandleTip'))}"></span>
+      <span class="blabel"></span>
+      <span class="handle right" data-side="right" data-tooltip="${escapeHtml(t('Timeline.EndHandleTip'))}" aria-label="${escapeHtml(t('Timeline.EndHandleTip'))}"></span>
+    `;
+    el._label = el.querySelector('.blabel');
+    el._text = null;
+    el._start = NaN;
+    el._end = NaN;
+    return el;
+  }
+
+  /** 增量同步时间轴块：只有结构变化才重建节点，平移/缩放只改几何样式 */
+  function renderBlocks(rebuild) {
+    const list = sortedCues();
+    if (rebuild || blockVersion !== cueVersion) {
+      blocks.innerHTML = '';
+      blockEls.clear();
+      for (const cue of list) {
+        const el = createBlockEl();
+        el.dataset.id = cue.id;
+        blockEls.set(cue.id, el);
+        blocks.appendChild(el);
+      }
+      blockVersion = cueVersion;
+    }
+    for (const cue of list) {
+      const el = blockEls.get(cue.id);
+      if (!el) continue;
+      if (el._text !== cue.text) {
+        el._label.textContent = cue.text || '—';
+        el._text = cue.text;
+      }
+      if (el._start !== cue.start || el._end !== cue.end) {
+        el.setAttribute('aria-label', blockAria(cue));
+        el._start = cue.start;
+        el._end = cue.end;
+      }
+      el.classList.toggle('active', cue.id === state.selectedId);
       positionBlock(cue, el);
-      blocks.appendChild(el);
     }
   }
   function tickLabel(t, step) {
@@ -1231,21 +960,31 @@ import { APP_CONFIG } from '../config.js';
     }
     return shortTime(t);
   }
+  /* 刻度节点复用：拖动 / 缩放时只改位置与文案，不反复建删 DOM */
+  const tickPool = [];
   function renderRuler() {
-    ruler.innerHTML = '';
     const steps = [0.02, 0.05, 0.1, 0.2, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600];
     const step = steps.find(s => s >= view.span / 9) || 7200;
     const end = view.start + view.span;
     const firstIdx = Math.ceil(view.start / step - 1e-9);
+    let count = 0;
     for (let i = firstIdx; ; i++) {
       const t = i * step;
       if (t > end + 1e-9) break;
-      const el = document.createElement('div');
-      el.className = 'tick';
+      let el = tickPool[count];
+      if (!el) {
+        el = document.createElement('div');
+        el.className = 'tick';
+        tickPool.push(el);
+        ruler.appendChild(el);
+      }
       el.style.left = xPercent(t) + '%';
-      el.textContent = tickLabel(t, step);
-      ruler.appendChild(el);
+      const label = tickLabel(t, step);
+      if (el.textContent !== label) el.textContent = label;
+      if (el.hidden) el.hidden = false;
+      count++;
     }
+    for (let i = count; i < tickPool.length; i++) tickPool[i].hidden = true;
   }
   function renderScrollbar() {
     const d = state.duration || 1;
@@ -1287,11 +1026,18 @@ import { APP_CONFIG } from '../config.js';
     timeLabel.textContent = `${formatTime(state.currentTime)} / ${formatTime(state.duration)}`;
   }
   function currentTextAt(t) {
-    return state.cues
-      .filter(c => t >= c.start && t < c.end)
-      .map(c => c.text)
-      .filter(Boolean)
-      .join('\n');
+    const list = sortedCues();
+    const start = lastStartAtOrBefore(t);
+    if (start < 0) return '';
+    const parts = [];
+    // 最多回退「最长字幕」的时长，覆盖重叠字幕且不会无限回溯
+    const minStart = t - maxCueLen;
+    for (let i = start; i >= 0; i--) {
+      const c = list[i];
+      if (c.start < minStart) break;
+      if (t < c.end && c.text) parts.push(c.text);
+    }
+    return parts.reverse().join('\n');
   }
   function updateOverlay() {
     overlayText.textContent = currentTextAt(state.currentTime);
@@ -1335,11 +1081,11 @@ import { APP_CONFIG } from '../config.js';
     updateTimeLabel();
     updateOverlay();
   }
-  function seekTo(t) {
+  function seekTo(t, reveal = true) {
     t = Math.max(0, Math.min(t, state.duration));
     state.currentTime = t;
     if (state.hasMedia) { try { video.currentTime = t; } catch (e) {} }
-    ensureVisible(t);
+    if (reveal) ensureVisible(t);
     updatePlayhead();
     updateTimeLabel();
     updateOverlay();
@@ -1349,11 +1095,21 @@ import { APP_CONFIG } from '../config.js';
   /* ===== 选择 / 增删 ===== */
   function selectCue(id, opts = {}) {
     const reveal = opts.reveal !== false;
+    const prev = state.selectedId;
     state.selectedId = id;
+    if (prev && prev !== id) {
+      const prevRow = cueList.querySelector(`.cue[data-id="${prev}"]`);
+      if (prevRow) prevRow.classList.remove('active');
+      const prevBlock = blockEls.get(prev);
+      if (prevBlock) prevBlock.classList.remove('active');
+    }
     const row = cueList.querySelector(`.cue[data-id="${id}"]`);
-    [...cueList.children].forEach(r => r.classList.toggle('active', r.dataset.id === id));
-    [...blocks.children].forEach(b => b.classList.toggle('active', b.dataset.id === id));
-    if (row) row.scrollIntoView({ block: 'nearest' });
+    if (row) {
+      row.classList.add('active');
+      row.scrollIntoView({ block: 'nearest' });
+    }
+    const el = blockEls.get(id);
+    if (el) el.classList.add('active');
     if (reveal) {
       const cue = getCue(id);
       if (cue) ensureVisible(cue.start);
@@ -1363,8 +1119,16 @@ import { APP_CONFIG } from '../config.js';
   function followPlayhead() {
     if (!state.cues.length) return;
     const t = state.currentTime;
-    let target = state.cues.find(c => t >= c.start && t < c.end);
-    if (!target) target = sortedCues().find(c => c.start > t);
+    const list = sortedCues();
+    const start = lastStartAtOrBefore(t);
+    let target = null;
+    const minStart = t - maxCueLen;
+    for (let i = start; i >= 0; i--) {
+      const c = list[i];
+      if (c.start < minStart) break;
+      if (t < c.end) { target = c; break; }
+    }
+    if (!target && start + 1 < list.length) target = list[start + 1];
     if (!target || target.id === state.selectedId) return;
     if (state.query && !cueMatches(target)) return;
     selectCue(target.id, { reveal: false });
@@ -1376,6 +1140,9 @@ import { APP_CONFIG } from '../config.js';
     let index = 0;
     while (index < state.cues.length && state.cues[index].start <= cue.start) index++;
     state.cues.splice(index, 0, cue);
+    cueIndex.set(cue.id, cue);
+    cueVersion++;
+    invalidateSort();
     state.selectedId = cue.id;
     ensureVisible(start);
     renderList();
@@ -1392,6 +1159,9 @@ import { APP_CONFIG } from '../config.js';
     if (idx < 0) return;
     pushUndo();
     state.cues.splice(idx, 1);
+    cueIndex.delete(id);
+    cueVersion++;
+    invalidateSort();
     if (state.selectedId === id) {
       state.selectedId = state.cues.length ? state.cues[Math.min(idx, state.cues.length - 1)].id : null;
     }
@@ -1414,28 +1184,16 @@ import { APP_CONFIG } from '../config.js';
     };
   }
   function applySnapshot(snap) {
-    const ids = new Set(snap.cues.map(c => c.id));
-    for (let i = state.cues.length - 1; i >= 0; i--) {
-      if (!ids.has(state.cues[i].id)) state.cues.splice(i, 1);
+    // 快照本身就是完整列表，整体重建比逐条 find/splice 的 O(n²) 快得多
+    const list = snap.cues.map(w => ({ id: w.id, start: w.start, end: w.end, text: w.text }));
+    for (const c of list) {
+      const num = parseInt(c.id.slice(1), 10);
+      if (isFinite(num) && num >= state.seq) state.seq = num + 1;
     }
-    snap.cues.forEach((want, i) => {
-      let item = state.cues.find(c => c.id === want.id);
-      if (!item) {
-        item = { id: want.id, start: want.start, end: want.end, text: want.text };
-        state.cues.splice(Math.min(i, state.cues.length), 0, item);
-        const num = parseInt(want.id.slice(1), 10);
-        if (isFinite(num) && num >= state.seq) state.seq = num + 1;
-      } else {
-        const cur = state.cues.indexOf(item);
-        if (cur !== i) { state.cues.splice(cur, 1); state.cues.splice(i, 0, item); }
-        item.start = want.start;
-        item.end = want.end;
-        item.text = want.text;
-      }
-    });
-    state.selectedId = snap.selectedId && state.cues.some(c => c.id === snap.selectedId)
+    setCues(list);
+    state.selectedId = snap.selectedId && cueIndex.has(snap.selectedId)
       ? snap.selectedId
-      : (state.cues[0] ? state.cues[0].id : null);
+      : (list[0] ? list[0].id : null);
     renderList();
     renderBlocks();
     updateDuration();
@@ -1482,8 +1240,11 @@ import { APP_CONFIG } from '../config.js';
     textEditAt = Date.now();
     cue.text = ta.value;
     autoGrow(ta);
-    const b = blocks.querySelector(`.block[data-id="${cue.id}"] .blabel`);
-    if (b) b.textContent = cue.text || '—';
+    const el = blockEls.get(cue.id);
+    if (el && el._label) {
+      el._label.textContent = cue.text || '—';
+      el._text = cue.text;
+    }
     updateOverlay();
     markDirty();
   });
@@ -1498,9 +1259,10 @@ import { APP_CONFIG } from '../config.js';
     if (val == null) { input.value = formatTime(isStart ? cue.start : cue.end); return; }
     if (isStart) cue.start = Math.max(0, Math.min(val, cue.end - 0.05));
     else cue.end = Math.max(val, cue.start + 0.05);
+    invalidateSort();
     input.value = formatTime(isStart ? cue.start : cue.end);
     row.classList.toggle('warn', cue.end <= cue.start);
-    const el = blocks.querySelector(`.block[data-id="${cue.id}"]`);
+    const el = blockEls.get(cue.id);
     if (el) positionBlock(cue, el);
     updateDuration();
     updateOverlay();
@@ -1541,10 +1303,66 @@ import { APP_CONFIG } from '../config.js';
   });
 
   /* ===== 时间轴拖拽 ===== */
+  /* 拖到时间轴左右边缘时自动平移：播放头擦洗与字幕块拖动共用一套定时器 */
+  const EDGE_SCROLL_PX = 48;
   let drag = null;
   let scrubbing = false;
   let scrollDrag = null;
   let dragPushed = false;
+  let scrubEdgeAllowed = false;
+  let edgeMode = null;        // 'scrub' | 'drag'
+  let edgeDir = 0;
+  let edgeClientX = 0;
+  let edgeRaf = 0;
+  let edgeLastTs = 0;
+
+  function stopEdgeScroll() {
+    edgeMode = null;
+    edgeDir = 0;
+    if (edgeRaf) cancelAnimationFrame(edgeRaf);
+    edgeRaf = 0;
+    edgeLastTs = 0;
+  }
+  function edgeMetrics() {
+    const r = track.getBoundingClientRect();
+    return { r, edge: Math.min(EDGE_SCROLL_PX, r.width * 0.16) };
+  }
+  function updateEdgeScroll(clientX, mode) {
+    edgeClientX = clientX;
+    const { r, edge } = edgeMetrics();
+    if (!mode || !r.width) return stopEdgeScroll();
+    edgeMode = mode;
+    edgeDir = clientX < r.left + edge ? -1 : clientX > r.right - edge ? 1 : 0;
+    if (!edgeDir) return stopEdgeScroll();
+    if (edgeRaf) return;
+    edgeLastTs = 0;
+    edgeRaf = requestAnimationFrame(stepEdgeScroll);
+  }
+  function stepEdgeScroll(ts) {
+    if (!edgeMode || !edgeDir) { edgeRaf = 0; edgeLastTs = 0; return; }
+    const dt = edgeLastTs ? Math.min(48, ts - edgeLastTs) : 16;
+    edgeLastTs = ts;
+    const { r, edge } = edgeMetrics();
+    if (!r.width) { edgeRaf = 0; return; }
+    const overshoot = edgeDir > 0
+      ? edgeClientX - (r.right - edge)
+      : (r.left + edge) - edgeClientX;
+    const strength = Math.max(0.25, Math.min(1, overshoot / Math.max(1, edge)));
+    const before = view.start;
+    view.start += edgeDir * view.span * 0.55 * strength * (dt / 1000);
+    clampView();
+    if (view.start !== before) {
+      renderTimeline();
+      if (edgeMode === 'drag') applyDragAt(edgeClientX);
+      else seekFromClientX(edgeClientX);
+    }
+    edgeRaf = requestAnimationFrame(stepEdgeScroll);
+  }
+
+  blocks.addEventListener('focusin', e => {
+    const el = e.target.closest('.block');
+    if (el) selectCue(el.dataset.id, { reveal: false });
+  });
 
   blocks.addEventListener('pointerdown', e => {
     const el = e.target.closest('.block');
@@ -1564,7 +1382,9 @@ import { APP_CONFIG } from '../config.js';
       if (offX < edge) mode = 'start';
       else if (offX > rect.width - edge) mode = 'end';
     }
-    drag = { cue, el, mode, startX: e.clientX, oStart: cue.start, oEnd: cue.end };
+    // 以「按下点的时间」为锚，视图平移时块仍跟着指针走
+    const grabOffset = timeAtClientX(e.clientX) - (mode === 'end' ? cue.end : cue.start);
+    drag = { cue, el, mode, len: cue.end - cue.start, grabOffset };
     dragPushed = true;
     pushUndo();
     el.classList.add('dragging');
@@ -1572,40 +1392,47 @@ import { APP_CONFIG } from '../config.js';
 
   track.addEventListener('pointerdown', e => {
     if (e.target.closest('.block')) return;
+    scrubEdgeAllowed = false;
+    stopEdgeScroll();
     scrubbing = true;
-    seekFromEvent(e);
+    seekFromClientX(e.clientX);
   });
   ruler.addEventListener('pointerdown', e => {
+    scrubEdgeAllowed = false;
+    stopEdgeScroll();
     scrubbing = true;
-    seekFromEvent(e);
+    seekFromClientX(e.clientX);
   });
   playheadGrip.addEventListener('pointerdown', e => {
     e.preventDefault();
     e.stopPropagation();
+    scrubEdgeAllowed = true;
     scrubbing = true;
-    seekFromEvent(e);
+    seekFromClientX(e.clientX);
+    updateEdgeScroll(e.clientX, 'scrub');
   });
-  function seekFromEvent(e) {
+  function seekFromClientX(clientX) {
     const r = track.getBoundingClientRect();
     if (!r.width) return;
-    const ratio = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
-    seekTo(view.start + ratio * view.span);
+    const ratio = Math.min(1, Math.max(0, (clientX - r.left) / r.width));
+    seekTo(view.start + ratio * view.span, false);
   }
 
   function snapTimes(cue, mode, start, end) {
     const width = track.getBoundingClientRect().width;
     if (!width) return [start, end];
     const tolerance = SNAP_PIXELS / width * Math.max(0.001, view.span);
-    const targets = [state.currentTime];
-    for (const other of state.cues) {
-      if (other.id === cue.id) continue;
-      targets.push(other.start, other.end);
-    }
+    // 直接遍历，避免每次 pointermove 都拼一个 2n 的临时数组
     const snapWithShift = t => {
       let best = t, bestDist = tolerance;
-      for (const target of targets) {
-        const d = Math.abs(target - t);
-        if (d < bestDist) { bestDist = d; best = target; }
+      const d0 = Math.abs(state.currentTime - t);
+      if (d0 < bestDist) { bestDist = d0; best = state.currentTime; }
+      for (const other of state.cues) {
+        if (other.id === cue.id) continue;
+        let d = Math.abs(other.start - t);
+        if (d < bestDist) { bestDist = d; best = other.start; }
+        d = Math.abs(other.end - t);
+        if (d < bestDist) { bestDist = d; best = other.end; }
       }
       return { value: best, shift: best - t };
     };
@@ -1623,6 +1450,37 @@ import { APP_CONFIG } from '../config.js';
     return [start, Math.max(start + 0.1, end)];
   }
 
+  /** 把拖动中的块按指针位置重新摆放；视图平移后也靠它重算，块才能跟着走 */
+  function applyDragAt(clientX) {
+    if (!drag) return;
+    const { cue, mode, len, grabOffset } = drag;
+    const anchor = timeAtClientX(clientX) - grabOffset;
+    const snap = v => Math.round(v * 100) / 100;
+    let start = cue.start, end = cue.end;
+    if (mode === 'move') {
+      start = snap(anchor);
+      start = Math.max(0, Math.min(start, state.duration - len));
+      end = start + len;
+    } else if (mode === 'start') {
+      start = Math.max(0, Math.min(snap(anchor), cue.end - 0.1));
+      end = cue.end;
+    } else {
+      start = cue.start;
+      end = Math.max(cue.start + 0.1, snap(anchor));
+    }
+    if (state.snap) [start, end] = snapTimes(cue, mode, start, end);
+    cue.start = start;
+    cue.end = Math.max(start + 0.1, end);
+    invalidateSort();
+    positionBlock(cue, drag.el);
+    const row = cueList.querySelector(`.cue[data-id="${cue.id}"]`);
+    if (row) {
+      row.querySelector('.t-start').value = formatTime(cue.start);
+      row.querySelector('.t-end').value = formatTime(cue.end);
+    }
+    updateOverlay();
+  }
+
   window.addEventListener('pointermove', e => {
     if (scrollDrag) {
       const d = state.duration || 1;
@@ -1631,46 +1489,36 @@ import { APP_CONFIG } from '../config.js';
       renderTimeline();
       return;
     }
-    if (scrubbing) { seekFromEvent(e); return; }
+    if (scrubbing) {
+      if (scrubEdgeAllowed) updateEdgeScroll(e.clientX, 'scrub');
+      seekFromClientX(e.clientX);
+      return;
+    }
     if (!drag) return;
-    const w = track.getBoundingClientRect().width || 1;
-    const dt = (e.clientX - drag.startX) / w * view.span;
-    const { cue, mode, oStart, oEnd } = drag;
-    const len = oEnd - oStart;
-    const snap = v => Math.round(v * 100) / 100;
-    let start = oStart, end = oEnd;
-    if (mode === 'move') {
-      start = snap(oStart + dt);
-      start = Math.max(0, Math.min(start, state.duration - len));
-      end = start + len;
-    } else if (mode === 'start') {
-      start = Math.max(0, Math.min(snap(oStart + dt), cue.end - 0.1));
-      end = cue.end;
-    } else {
-      start = cue.start;
-      end = Math.max(cue.start + 0.1, snap(oEnd + dt));
-    }
-    if (state.snap) [start, end] = snapTimes(cue, mode, start, end);
-    cue.start = start;
-    cue.end = Math.max(start + 0.1, end);
-    positionBlock(cue, drag.el);
-    const row = cueList.querySelector(`.cue[data-id="${cue.id}"]`);
-    if (row) {
-      row.querySelector('.t-start').value = formatTime(cue.start);
-      row.querySelector('.t-end').value = formatTime(cue.end);
-    }
-    updateOverlay();
+    updateEdgeScroll(e.clientX, 'drag');
+    applyDragAt(e.clientX);
   });
 
   window.addEventListener('pointerup', () => {
     scrubbing = false;
+    scrubEdgeAllowed = false;
+    stopEdgeScroll();
     scrollDrag = null;
     if (!drag) return;
     drag.el.classList.remove('dragging');
     drag = null;
     dragPushed = false;
+    sortCuesByStart();
+    renderList();
+    renderBlocks();
     updateDuration();
     markDirty();
+  });
+  window.addEventListener('pointercancel', () => {
+    scrubbing = false;
+    scrubEdgeAllowed = false;
+    stopEdgeScroll();
+    scrollDrag = null;
   });
 
   /* ===== 滚动条拖动 ===== */
@@ -1807,75 +1655,7 @@ import { APP_CONFIG } from '../config.js';
   $('#videoInput').addEventListener('change', e => { loadMedia(e.target.files[0]); e.target.value = ''; });
 
   /* ===== 解析字幕 ===== */
-  const TIME_RE = '((?:\\d{1,3}:)?\\d{1,2}:\\d{2}[.,]\\d{1,3})';
-  const CUE_TIME_RE = new RegExp(TIME_RE + '\\s*-->\\s*' + TIME_RE);
-
-  function parseSrtVtt(raw) {
-    const text = raw.replace(/\r\n?/g, '\n').replace(/^\uFEFF/, '');
-    const out = [];
-    for (const chunk of text.split(/\n{2,}/)) {
-      const lines = chunk.split('\n').map(l => l.trim()).filter(Boolean);
-      if (!lines.length) continue;
-      if (/^WEBVTT/i.test(lines[0])) continue;
-      if (/^(NOTE|STYLE|REGION)\b/i.test(lines[0])) continue;
-      let i = 0;
-      if (/^\d+$/.test(lines[0])) i = 1;
-      const m = (lines[i] || '').match(CUE_TIME_RE);
-      if (!m) continue;
-      const start = parseTime(m[1]);
-      const end = parseTime(m[2]);
-      if (start == null || end == null) continue;
-      const sep = settings.preserveLineBreaks ? '\n' : ' ';
-      const body = lines.slice(i + 1).join(sep).replace(/<[^>]+>/g, '').trim();
-      if (!body) continue;
-      out.push({ start, end: Math.max(end, start + 0.1), text: body });
-    }
-    return out;
-  }
-  function parseAssTime(s) {
-    const parts = String(s).trim().split(':');
-    if (parts.length < 3) return null;
-    const h = Number(parts[parts.length - 3]);
-    const m = Number(parts[parts.length - 2]);
-    const sec = Number(parts[parts.length - 1]);
-    if (![h, m, sec].every(isFinite)) return null;
-    return h * 3600 + m * 60 + sec;
-  }
-  function parseAss(raw) {
-    const text = raw.replace(/\r\n?/g, '\n').replace(/^\uFEFF/, '');
-    const lines = text.split('\n');
-    const out = [];
-    let inEvents = false, format = null;
-    for (const rawLine of lines) {
-      const line = rawLine.trim();
-      if (!line) continue;
-      if (line.startsWith('[')) { inEvents = /^\[events\]/i.test(line); continue; }
-      if (!inEvents) continue;
-      if (/^format:/i.test(line)) { format = line.slice(7).split(',').map(s => s.trim()); continue; }
-      if (!/^dialogue:/i.test(line)) continue;
-      const payload = line.slice(9).trim();
-      const parts = payload.split(',');
-      let fields;
-      if (parts.length > 10) { fields = parts.slice(0, 9); fields.push(parts.slice(9).join(',')); }
-      else fields = parts;
-      const idx = (name, fb) => {
-        if (!format) return fb;
-        const i = format.findIndex(f => f.toLowerCase() === name);
-        return i < 0 ? fb : i;
-      };
-      const si = idx('start', 1), ei = idx('end', 2), ti = idx('text', 9);
-      if (fields.length <= Math.max(si, ei, ti)) continue;
-      const st = parseAssTime(fields[si]);
-      const en = parseAssTime(fields[ei]);
-      if (st == null || en == null) continue;
-      const sep = settings.preserveLineBreaks ? '\n' : ' ';
-      const body = fields[ti].replace(/\{[^}]*\}/g, '')
-        .replace(/\\N/gi, sep).replace(/\\h/gi, ' ').trim();
-      if (!body) continue;
-      out.push({ start: st, end: Math.max(en, st + 0.1), text: body });
-    }
-    return out;
-  }
+  const parseOpts = () => ({ preserveLineBreaks: settings.preserveLineBreaks });
 
   function importFile(file) {
     if (!file) return;
@@ -1883,10 +1663,10 @@ import { APP_CONFIG } from '../config.js';
     const reader = new FileReader();
     reader.onload = () => {
       const raw = String(reader.result || '');
-      let cues = isAss ? parseAss(raw) : parseSrtVtt(raw);
+      let cues = isAss ? parseAss(raw, parseOpts()) : parseSrtVtt(raw, parseOpts());
       if (!cues.length) { showError(t('Error.ParseFailed')); return; }
       showError(null);
-      state.cues = cues.map(c => ({ id: newId(), ...c }));
+      setCues(cues.map(c => ({ id: newId(), ...c })));
       state.selectedId = state.cues.length ? state.cues[0].id : null;
       state.fileName = file.name;
       undoStack.length = 0;
@@ -1908,64 +1688,13 @@ import { APP_CONFIG } from '../config.js';
 
 
   /* ===== 导出 ===== */
-  function toSRT() {
-    return sortedCues().map((c, i) =>
-      `${i + 1}\n${formatTime(c.start)} --> ${formatTime(c.end)}\n${c.text || ''}\n`
-    ).join('\n');
-  }
-  function toVTT() {
-    const body = sortedCues().map(c =>
-      `${formatTimeDot(c.start)} --> ${formatTimeDot(c.end)}\n${c.text || ''}\n`
-    ).join('\n');
-    return `WEBVTT\n\n${body}`;
-  }
-  function assColor(hex, alpha) {
-    const text = String(hex || '#FFFFFF').replace('#', '').toUpperCase();
-    const bgr = text.slice(4, 6) + text.slice(2, 4) + text.slice(0, 2);
-    const a = alpha == null
-      ? '00'
-      : Math.max(0, Math.min(255, Math.round(alpha))).toString(16).toUpperCase().padStart(2, '0');
-    return ('&H' + a + bgr).toUpperCase();
-  }
-  function escapeAssText(text) {
-    return String(text)
-      .replace(/\{/g, '\\{').replace(/\}/g, '\\}')
-      .replace(/\r\n/g, '\\N').replace(/\n/g, '\\N');
-  }
-  function toASS() {
-    const title = (baseName() || 'SubCraft').replace(/[\n\r]/g, ' ');
-    const a = settings.ass;
-    const scheme = getScheme(a.scheme);
-    const alignment = a.align === 'Top' ? 8 : a.align === 'Middle' ? 5 : 2;
-    const font = (a.font || '').trim() || defaultFontName();
-    const styleLine = 'Style: Default,' + font + ',' + a.size + ',' +
-      assColor(scheme.primary) + ',&H000000FF,' + assColor(scheme.outline) + ',' +
-      assColor(scheme.back, scheme.alpha) + ',' + (a.bold ? -1 : 0) + ',0,0,0,100,100,0,0,1,' +
-      fmtNum(a.outline) + ',' + fmtNum(a.shadow) + ',' + alignment + ',60,60,' + a.margin + ',1';
-    let s = '[Script Info]\n';
-    s += '; Generated by SubCraft\n';
-    s += 'Title: ' + title + '\n';
-    s += 'ScriptType: v4.00+\n';
-    s += 'WrapStyle: 0\n';
-    s += 'PlayResX: 1920\n';
-    s += 'PlayResY: 1080\n';
-    s += 'ScaledBorderAndShadow: yes\n\n';
-    s += '[V4+ Styles]\n';
-    s += 'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n';
-    s += styleLine + '\n\n';
-    s += '[Events]\n';
-    s += 'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n';
-    for (const c of sortedCues()) {
-      s += 'Dialogue: 0,' + formatAssTime(c.start) + ',' + formatAssTime(c.end) + ',Default,,0,0,0,,' + escapeAssText(c.text || '') + '\n';
-    }
-    return s;
-  }
   function exportAs(fmt) {
     if (!state.cues.length) { showError(t('Error.NothingToExport')); return; }
     const name = (baseName() || 'subtitle');
-    if (fmt === 'ass') download(name + '.ass', toASS());
-    else if (fmt === 'vtt') download(name + '.vtt', toVTT());
-    else download(name + '.srt', toSRT());
+    const cues = sortedCues();
+    if (fmt === 'ass') download(name + '.ass', toASS(cues, settings.ass, (baseName() || 'SubCraft').replace(/[\n\r]/g, ' ')));
+    else if (fmt === 'vtt') download(name + '.vtt', toVTT(cues));
+    else download(name + '.srt', toSRT(cues));
     if (fmt === 'srt' && !state.fileName) { state.fileName = 'subtitle.srt'; }
     updateFileChip();
     markClean();
@@ -2012,7 +1741,7 @@ import { APP_CONFIG } from '../config.js';
     // 工作区：字幕、文件名、时间轴视图、搜索与历史全部复位
     undoStack.length = 0;
     redoStack.length = 0;
-    state.cues.length = 0;
+    setCues([]);
     state.currentTime = 0;
     state.selectedId = null;
     state.seq = 1;
@@ -2049,11 +1778,15 @@ import { APP_CONFIG } from '../config.js';
     applySubtitlePreview();
   }
   function setClearConfirmOpen(open) {
+    const wasOpen = !clearConfirm.hidden;
     clearConfirm.hidden = !open;
     clearBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
     if (open) {
       saveAsMenu.classList.remove('open');
       setSettingsOpen(false);
+      clearCancelBtn.focus();
+    } else if (wasOpen && clearConfirm.contains(document.activeElement)) {
+      clearBtn.focus();
     }
   }
   clearBtn.addEventListener('click', e => {
@@ -2179,6 +1912,7 @@ import { APP_CONFIG } from '../config.js';
 
     if (e.key === 'Escape' && !clearConfirm.hidden) { setClearConfirmOpen(false); return; }
     if (e.key === 'Escape' && settingsPanel.classList.contains('open')) { setSettingsOpen(false); return; }
+    if (e.key === 'Escape' && saveAsMenu.classList.contains('open')) { saveAsMenu.classList.remove('open'); saveAsBtn.focus(); return; }
 
     if (ctrl && e.key.toLowerCase() === 's') { e.preventDefault(); if (!saveBtn.disabled) saveBtn.click(); return; }
     if (ctrl && e.key.toLowerCase() === 'o') { e.preventDefault(); $('#subInput').click(); return; }
@@ -2196,8 +1930,20 @@ import { APP_CONFIG } from '../config.js';
 
     if (editing) return;
 
+    // 时间轴块可用 Tab 聚焦：Enter 跳到该条字幕，其余按键沿用下方全局逻辑
+    const blockEl = e.target.closest ? e.target.closest('.block') : null;
+    if (blockEl && e.key === 'Enter') {
+      const cue = getCue(blockEl.dataset.id);
+      if (cue) {
+        e.preventDefault();
+        selectCue(cue.id, { reveal: false });
+        seekTo(cue.start);
+      }
+      return;
+    }
+
     if (e.code === 'Space') {
-      if (e.target.closest && e.target.closest('button,label,a,[role="button"]')) return;
+      if (e.target.closest && e.target.closest('button,label,a,[role="button"]') && !blockEl) return;
       e.preventDefault();
       togglePlay();
       return;
@@ -2237,6 +1983,7 @@ import { APP_CONFIG } from '../config.js';
       cue.start = Math.max(0, cue.start + delta);
       cue.end = cue.start + length;
     }
+    sortCuesByStart();
     selectCue(id);
     ensureVisible(cue.start);
     renderList();
@@ -2259,6 +2006,7 @@ import { APP_CONFIG } from '../config.js';
   /* ===== 初始化 ===== */
   initSettings();
   loadUiPrefs();
+  $('#appVersion').textContent = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '';
   updateFileChip();
   updateHistoryButtons();
   updateSaveEnabled();

@@ -9,7 +9,11 @@ src/
   index.html          页面结构（含 SVG 图标 sprite，Vite 的 root）
   config.js           全局配置（源码阶段配置，构建时打进 JS）
   styles/main.css     全部样式（Inter 字体以 base64 内联，无外部请求）
-  scripts/app.js      全部应用逻辑（模块脚本，导入 config.js）
+  scripts/app.js      应用主体：DOM 引用、渲染、交互与快捷键编排
+  scripts/i18n.js     中英文字案与 data-i18n 应用函数
+  scripts/settings.js 设置项：存储键、默认值、ASS 样式定义与读写
+  scripts/util/       format.js（时间/数字格式化）、dom.js（DOM 小工具）
+  scripts/subtitle/   parse.js（SRT/VTT/ASS 解析）、serialize.js（导出）
 vite.config.js        开发 / 构建配置（root 指向 src/，产物输出到根目录 dist/）
 edgeone.json          EdgeOne Makers 构建配置
 dist/                 构建产物（已 git 忽略）
