@@ -23,20 +23,26 @@ dist/                 构建产物（已 git 忽略）
 
 ## 全局配置
 
-`src/config.js` 导出 `APP_CONFIG`，由 `scripts/app.js` 导入。目前用于配置设置面板「关于」区的链接；`about.offline` 留空时不会显示下载离线版入口，填写完整地址后才会出现：
+`src/config.js` 导出 `APP_CONFIG`，由 `scripts/app.js` 导入，用于设置面板「关于」区的链接。官网与离线版下载按站点版本区分，GitHub / Gitee 两版共用：
 
 ```js
 export const APP_CONFIG = {
-  about: {
-    website: 'https://www.xkapps.cn',
-    github: 'https://github.com/ke1020/sub-craft-web',
-    gitee: 'https://gitee.com/xkpro/sub-craft-web',
-    offline: ''
+  github: 'https://github.com/ke1020/sub-craft-web',
+  gitee: 'https://gitee.com/xkpro/sub-craft-web',
+  variants: {
+    domestic: {
+      website: 'https://www.xkapps.cn',
+      offline: 'https://www.xkapps.cn/apps/subcraft/download'
+    },
+    international: {
+      website: 'https://xkapp.dev',
+      offline: 'https://xkapp.dev/apps/subcraft/download'
+    }
   }
 };
 ```
 
-只填需要覆盖的项；没配置或留空的项继续使用页面内置默认值。这个文件**只在开发阶段可改**：构建时会被打包进 JS 产物，`dist/` 里不再有单独的 `config.js`，部署后无法直接修改配置，改链接需要改源码并重新构建、部署。
+运行时按访问域名自动选择版本：hostname 为 `xkapp.dev` 或其子域时使用国际版，其余使用国内版，因此同一份构建产物部署到两个域名即可。`variants.*.offline` 留空时不会显示下载离线版入口，填写完整地址后才会出现。这个文件**只在开发阶段可改**：构建时会被打包进 JS 产物，`dist/` 里不再有单独的 `config.js`，部署后无法直接修改配置，改链接需要改源码并重新构建、部署。
 
 ## 开发
 

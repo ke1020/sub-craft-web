@@ -668,9 +668,20 @@ import { toSRT, toVTT, toASS } from './subtitle/serialize.js';
     resetAllSettings();
   });
 
-  /* 全局配置（public/config.js，构建后为 dist/config.js）：可覆盖「关于」里的链接 */
+  /* 全局配置（src/config.js，构建时打入产物）：
+   * 官网与离线版下载按站点版本区分——hostname 为 xkapp.dev 或其子域时用国际版，其余用国内版；
+   * github / gitee 等代码仓库链接两版共用。 */
   (() => {
-    const about = (APP_CONFIG && APP_CONFIG.about) || {};
+    const config = APP_CONFIG || {};
+    const variants = config.variants || {};
+    const isInternational = /(^|\.)xkapp\.dev$/i.test(window.location.hostname);
+    const variant = (isInternational ? variants.international : variants.domestic) || {};
+    const about = {
+      website: variant.website,
+      offline: variant.offline,
+      github: config.github,
+      gitee: config.gitee
+    };
     document.querySelectorAll('.set-links [data-link-key]').forEach(btn => {
       const href = about[btn.dataset.linkKey];
       const configured = typeof href === 'string' && href.trim();
