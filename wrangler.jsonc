@@ -1,5 +1,7 @@
 {
+  "name": "sub-craft-web",
+  "compatibility_date": "2025-12-01", // 建议设置为项目开始日期或一个较近的日期
   "assets": {
-    "directory": "./dist"   // 请替换为你的实际静态资源目录
+    "directory": "./dist"
   }
 }
