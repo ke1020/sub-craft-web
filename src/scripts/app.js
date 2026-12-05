@@ -5,7 +5,8 @@ import { formatTime, shortTime, parseTime, fmtNum } from './util/format.js';
 import { translate, applyI18n as applyI18nRoot } from './i18n.js';
 import {
   STORE, DEFAULT_PANEL_W, DEFAULT_TL_H, ASS_SCHEMES, FONT_CHOICES, getScheme,
-  defaultFontName, defaultAss, defaultLang, sanitizeAss, loadSettings, writeStore, removeStore
+  defaultFontName, defaultAss, defaultLang, sanitizeAss, loadSettings, writeStore, removeStore,
+  isInternationalSite
 } from './settings.js';
 import { parseSrtVtt, parseAss } from './subtitle/parse.js';
 import { toSRT, toVTT, toASS } from './subtitle/serialize.js';
@@ -674,7 +675,7 @@ import { toSRT, toVTT, toASS } from './subtitle/serialize.js';
   (() => {
     const config = APP_CONFIG || {};
     const variants = config.variants || {};
-    const isInternational = /(^|\.)xkapp\.dev$/i.test(window.location.hostname);
+    const isInternational = isInternationalSite();
     const variant = (isInternational ? variants.international : variants.domestic) || {};
     const about = {
       website: variant.website,

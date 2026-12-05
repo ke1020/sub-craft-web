@@ -47,7 +47,12 @@ export function defaultAss() {
   };
 }
 
-export const defaultLang = () => /^en/i.test(navigator.language || '') ? 'en-US' : 'zh-CN';
+/* 站点版本判定：hostname 为 xkapp.dev 或其子域时为国际版，其余为国内版 */
+export const isInternationalSite = () =>
+  /(^|\.)xkapp\.dev$/i.test((typeof location !== 'undefined' && location.hostname) || '');
+
+/* 默认语言按站点版本：国际版默认英文，国内版默认中文（用户可在设置里切换并记住） */
+export const defaultLang = () => isInternationalSite() ? 'en-US' : 'zh-CN';
 
 export const clampNum = (v, lo, hi, fb) => {
   const n = Number(v);

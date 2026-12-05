@@ -86,6 +86,7 @@ Node 版本必须 ≥ 22.12（Vite 8 的要求），平台预装的 22.21.1 / 24
 - 端口：dev 用 8765、preview 用 8766，均开启 `strictPort`，改动见 `vite.config.js`。
 - 入口已从旧的 `subtitle-editor.html` 改为 `src/index.html`，dev / 线上都直接访问根路径 `/` 即可。
 - 设置项（主题、语言、保留换行、ASS 样式）保存在 `localStorage`，键名统一以 `subeditor-` 开头；时间轴高度、面板宽度、吸附状态同样会记住。
+- 默认语言按站点版本：国际版（`xkapp.dev` 域名）默认英文，国内版默认中文；用户可在设置中切换，选择会被记住。
 
 ## 许可证
 
